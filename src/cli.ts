@@ -388,6 +388,7 @@ async function runInteractive() {
         }
 
         let failedCourses = 0;
+        const incompleteCourses: string[] = [];
 
         for (const course of selectedCourses) {
             log.info(`\n${pc.bold(course.title)} ${pc.dim(`· ${library.groupName}`)}`);
@@ -410,9 +411,7 @@ async function runInteractive() {
                     }
                 });
 
-                if (summary.failedLessons > 0) {
-                    log.warn(`${summary.failedLessons} lessons had errors. You can rerun the download to fill gaps.`);
-                }
+                if (summary.problems.length > 0) incompleteCourses.push(course.title);
             } catch (err) {
                 failedCourses += 1;
                 log.error(`Failed to download course ${course.title}: ${String(err)}`);
@@ -421,6 +420,10 @@ async function runInteractive() {
 
         if (failedCourses > 0) {
             log.warn(`${failedCourses} courses failed. You can rerun to fill gaps.`);
+        }
+
+        if (incompleteCourses.length > 0) {
+            log.warn(`Courses with missing content (details above): ${incompleteCourses.join(', ')}`);
         }
 
         outro('All selected courses processed.');
@@ -473,11 +476,7 @@ async function runInteractive() {
         }
     });
 
-    if (summary.failedLessons > 0) {
-        log.warn(`${summary.failedLessons} lessons had errors. You can rerun the download to fill gaps.`);
-    }
-
-    outro('All set!');
+    outro(summary.problems.length > 0 ? 'Finished, but some content is missing (listed above).' : 'All set!');
     console.log(`Files are ready at:\n${summary.outputDir}`);
 }
 
@@ -598,6 +597,7 @@ async function runWithArgs(args: CliArgs) {
             const library = await fetchCourseLibrary(args.url, logger);
             const outputRoot = args.outputDir && args.outputDir !== 'undefined' ? args.outputDir : undefined;
             let failedCourses = 0;
+            const incompleteCourses: string[] = [];
             const { accessible: allAccessible, locked } = filterAccessibleCourses(library.courses);
 
             if (locked.length > 0) {
@@ -619,7 +619,7 @@ async function runWithArgs(args: CliArgs) {
             for (const course of accessible) {
                 try {
                     const folderTitle = courseFolderTitle(course, library.courses);
-                    await downloadCourse({
+                    const summary = await downloadCourse({
                         url: course.url,
                         outputDir: outputRoot ? resolveCourseOutputDir(outputRoot, library.groupName, folderTitle) : undefined,
                         courseDirName: folderTitle,
@@ -627,6 +627,7 @@ async function runWithArgs(args: CliArgs) {
                         mode: 'course',
                         skipModules: args.skipModules
                     });
+                    if (summary.problems.length > 0) incompleteCourses.push(course.title);
                 } catch (err) {
                     failedCourses += 1;
                     console.error(`Failed to download course ${course.title}: ${String(err)}`);
@@ -635,6 +636,9 @@ async function runWithArgs(args: CliArgs) {
 
             if (failedCourses > 0) {
                 console.warn(`${failedCourses} courses failed.`);
+            }
+            if (incompleteCourses.length > 0) {
+                console.warn(`Courses with missing content (details above): ${incompleteCourses.join(', ')}`);
             }
             return;
         }

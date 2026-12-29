@@ -52,6 +52,8 @@ The goal of this project is to provide a robust, platform-independent tool for c
 - `src/scraper.ts`: Navigates the course tree and parses lesson metadata from Next.js state.
 - `src/downloader.ts`: Wrapper for `yt-dlp` and logic for image localization and resource downloads.
 - `src/external.ts`: Saves linked Google Docs/Sheets/Slides, Drive files and folders, Miro boards and linked videos; records all other links.
+- `src/report.ts`: Formats the end-of-run list of lessons that failed or were saved without their video.
+- `test/`: Regression tests, run with `npm test`. They use local servers and stubs, not Skool.
 - `src/cli.ts`: Interactive CLI entry point (login, download course, download single lesson, regenerate index, update yt-dlp). Uses Listr2 to run lesson downloads concurrently with per-lesson status output.
 - `src/index.ts`: Core download orchestrator. Handles course parsing, output path resolution, lesson processing, and manifest/index generation. Exposes callbacks + task runner hooks for the CLI.
 - **Single Lesson Extraction**: The tool detects `?md=` or `?lesson=` in the input URL to download only a specific lesson instead of the entire course, and reports the exact destination path.

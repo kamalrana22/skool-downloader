@@ -9,6 +9,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
+    "test": "tsx --test",
     "prepare": "husky || true",
     "skool": "tsx src/cli.ts",
     "login": "tsx src/cli.ts login",

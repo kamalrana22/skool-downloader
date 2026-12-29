@@ -4,6 +4,7 @@ import { regenerateIndex } from './regenerate-index.js';
 import { regenerateGroupIndex } from './regenerate-group-index.js';
 import { createConsoleLogger, type Logger } from './logger.js';
 import { LinkArchiver, renderLinkItems, type LinkInput, type LinkRecord } from './external.js';
+import { formatProblems, type DownloadProblem } from './report.js';
 import fs from 'fs-extra';
 import path from 'path';
 import pLimit from 'p-limit';
@@ -141,8 +142,11 @@ export type DownloadSummary = {
     outputDir: string;
     modulesCount: number;
     lessonsCount: number;
+    /** Lessons saved in full, including their video. */
     completedLessons: number;
+    /** Lessons that failed completely. Lessons missing only their video are in `problems`. */
     failedLessons: number;
+    problems: DownloadProblem[];
     targetLessonId: string | null;
 };
 
@@ -251,6 +255,7 @@ export async function downloadCourse(options: DownloadOptions): Promise<Download
 
     let completedLessons = 0;
     let failedLessons = 0;
+    const problems: DownloadProblem[] = [];
 
     try {
         logger.info('🚀 Fetching course structure...');
@@ -451,8 +456,18 @@ export async function downloadCourse(options: DownloadOptions): Promise<Download
                                     await downloader.downloadVideo(lessonData.videoLink, lessonDir, 'video');
                                     hasVideo = true;
                                 } catch (err) {
-                                    videoError = String(err).slice(0, 500);
+                                    // yt-dlp prints the actual error after any warnings.
+                                    videoError = String(err).slice(-500);
                                     logger.warn(`    ⚠️ Failed to download video for ${lesson.title}`);
+                                }
+                            } else if (lessonData.videoError) {
+                                // An earlier run may already have saved the video.
+                                const saved = await fs.stat(path.join(lessonDir, 'video.mp4')).catch(() => null);
+                                if (saved && saved.size > 0) {
+                                    hasVideo = true;
+                                } else {
+                                    videoError = lessonData.videoError;
+                                    logger.warn(`    ⚠️ ${videoError} (${lesson.title})`);
                                 }
                             }
 
@@ -671,7 +686,17 @@ export async function downloadCourse(options: DownloadOptions): Promise<Download
 
                             await writeAtomicJson(path.join(lessonDir, 'lesson.json'), lessonManifest);
 
-                            completedLessons += 1;
+                            if (videoError) {
+                                problems.push({
+                                    kind: 'video',
+                                    moduleIndex: mInfo.mIndex,
+                                    lessonIndex: lIndex,
+                                    lessonTitle: lesson.title,
+                                    error: videoError
+                                });
+                            } else {
+                                completedLessons += 1;
+                            }
                             options.callbacks?.onLessonComplete?.({
                                 moduleIndex: mInfo.mIndex,
                                 lessonIndex: lIndex,
@@ -684,6 +709,13 @@ export async function downloadCourse(options: DownloadOptions): Promise<Download
                             indexLimit(() => regenerateIndex(baseOutputDir, { silent: options.suppressIndexLogs }));
                         } catch (err) {
                             failedLessons += 1;
+                            problems.push({
+                                kind: 'lesson',
+                                moduleIndex: mInfo.mIndex,
+                                lessonIndex: lIndex,
+                                lessonTitle: lesson.title,
+                                error: String(err)
+                            });
                             options.callbacks?.onLessonError?.({
                                 moduleIndex: mInfo.mIndex,
                                 lessonIndex: lIndex,
@@ -713,12 +745,18 @@ export async function downloadCourse(options: DownloadOptions): Promise<Download
             lessonsCount: totalLessons,
             completedLessons,
             failedLessons,
+            problems,
             targetLessonId
         };
 
         options.callbacks?.onCourseComplete?.(summary);
 
-        logger.info('\n✨ All downloads complete!');
+        const problemReport = formatProblems(problems);
+        if (problemReport) {
+            logger.warn(`\n${problemReport}`);
+        } else {
+            logger.info('\n✨ All downloads complete!');
+        }
         logger.info(`Check your files in: ${baseOutputDir}`);
 
         return summary;
