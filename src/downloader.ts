@@ -4,6 +4,7 @@ import os from 'os';
 import fs from 'fs-extra';
 import axios from 'axios';
 import https from 'https';
+import { createHash } from 'crypto';
 import { Readable } from 'stream';
 import { pipeline } from 'stream/promises';
 import type { IncomingMessage } from 'http';
@@ -464,6 +465,16 @@ function isSupercutShare(url: string) {
     return /^https?:\/\/(www\.)?supercut\.ai\/share\//i.test(url);
 }
 
+/**
+ * Local file name for a lesson image. The whole URL is hashed, because images
+ * in one lesson often share a base name such as image.png.
+ */
+export function imageFileName(url: string) {
+    const hash = createHash('sha256').update(url).digest('hex').slice(0, 16);
+    const ext = path.extname(new URL(url).pathname);
+    return `img_${hash}${/^\.[a-z0-9]{1,5}$/i.test(ext) ? ext : ''}`;
+}
+
 export class Downloader {
     private ytDlp: any = null;
     private ffmpegPath: string | null = null;
@@ -605,22 +616,17 @@ export class Downloader {
 
     async localizeImages(html: string, outputDir: string): Promise<string> {
         const assetsDir = path.join(outputDir, 'assets');
-        const imgRegex = /<img[^>]+src="([^">]+)"/g;
-        let match;
-        let processedHtml = html;
-        const tasks: { url: string; outputPath: string }[] = [];
+        // Keyed by URL, so an image used twice is only downloaded once.
+        const images = new Map<string, string>();
 
-        while ((match = imgRegex.exec(html)) !== null) {
-            const url = match[1];
-            if (!url) continue;
-            if (!url.startsWith('http')) continue;
+        const processedHtml = html.replace(/(<img[^>]+src=")([^">]+)"/g, (tag, prefix: string, url: string) => {
+            if (!url.startsWith('http')) return tag;
+            const filename = imageFileName(url);
+            images.set(url, filename);
+            return `${prefix}assets/${filename}"`;
+        });
 
-            const filename = `img_${Buffer.from(url).toString('base64').substring(0, 10)}_${path.basename(new URL(url).pathname)}`;
-            const outputPath = path.join(assetsDir, filename);
-            tasks.push({ url, outputPath });
-            
-            processedHtml = processedHtml.replace(url, `assets/${filename}`);
-        }
+        const tasks = [...images].map(([url, filename]) => ({ url, outputPath: path.join(assetsDir, filename) }));
 
         if (tasks.length > 0) {
             this.logger.info(`      🖼️  Localizing ${tasks.length} images...`);
