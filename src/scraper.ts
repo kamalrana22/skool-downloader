@@ -19,8 +19,6 @@ export interface Lesson {
     index?: number;
     contentHtml?: string;
     videoLink?: string;
-    /** Set when the lesson has a video but no link to it could be found. */
-    videoError?: string;
     resources?: Resource[];
     /** Links written into the lesson text, in reading order. */
     contentLinks?: Array<{ url: string; title: string }>;
@@ -415,10 +413,6 @@ export class Scraper {
             }
         }
 
-        const videoError = !vLink && metadata.videoId
-            ? `Could not get a stream link for Skool video ${metadata.videoId}`
-            : undefined;
-
         // Resource extraction
         let resources: Resource[] = [];
         try {
@@ -554,7 +548,6 @@ export class Scraper {
             url: url,
             contentHtml: body,
             videoLink: vLink,
-            videoError,
             resources: resources,
             contentLinks
         };
